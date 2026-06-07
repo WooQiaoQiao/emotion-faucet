@@ -144,7 +144,21 @@ select#cam-select option{background:#1a1a2e}
   </div>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+<script>
+// 多CDN加载 face-api.js，确保国内可用
+(function loadLib(sources, i) {
+  if (i >= sources.length) { alert('face-api.js 库加载失败，请检查网络后刷新'); return; }
+  var s = document.createElement('script');
+  s.src = sources[i]; s.crossOrigin = 'anonymous';
+  s.onload = function() { console.log('face-api.js loaded from:', sources[i]); };
+  s.onerror = function() { console.warn('CDN failed:', sources[i]); loadLib(sources, i+1); };
+  document.head.appendChild(s);
+})([
+  'https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js',
+  'https://unpkg.com/face-api.js@0.22.2/dist/face-api.min.js',
+  'https://cdn.bootcdn.net/ajax/libs/face-api.js/0.22.2/face-api.min.js'
+], 0);
+</script>
 <script>
 const C = document.getElementById('c');
 const ctx = C.getContext('2d');
@@ -409,11 +423,33 @@ async function boot() {
   dot.className='dot wait'; stxt.textContent='正在下载表情识别模型…';
 
   try {
-    const BASE='https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/weights';
-    await Promise.all([
-      faceapi.nets.tinyFaceDetector.loadFromUri(BASE),
-      faceapi.nets.faceExpressionNet.loadFromUri(BASE),
-    ]);
+    // 多CDN备选，确保国内可用
+    const CDN_LIST = [
+      'https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/weights',
+      'https://unpkg.com/face-api.js@0.22.2/weights',
+      'https://cdn.bootcdn.net/ajax/libs/face-api.js/0.22.2/weights',
+    ];
+    let loaded = false;
+    let lastErr = null;
+    for (const base of CDN_LIST) {
+      try {
+        console.log('尝试从 CDN 加载模型:', base);
+        await Promise.all([
+          faceapi.nets.tinyFaceDetector.loadFromUri(base),
+          faceapi.nets.faceExpressionNet.loadFromUri(base),
+        ]);
+        loaded = true;
+        console.log('模型加载成功:', base);
+        break;
+      } catch(err) {
+        console.warn('CDN 加载失败:', base, err.message);
+        lastErr = err;
+        // 清理已加载的部分，避免冲突
+        faceapi.nets.tinyFaceDetector._params = undefined;
+        faceapi.nets.faceExpressionNet._params = undefined;
+      }
+    }
+    if (!loaded) throw lastErr;
     modelLoaded=true;
     btn.style.display='none';
     document.getElementById('cam-select').style.display='none';
@@ -426,7 +462,7 @@ async function boot() {
   } catch(e) {
     console.error(e);
     btn.disabled=false; btn.textContent='重试';
-    dot.className='dot'; stxt.textContent='模型加载失败，请检查网络';
+    dot.className='dot'; stxt.textContent='模型加载失败，请检查网络后重试（如使用VPN效果更佳）';
   }
 }
 
