@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Molly 情绪水龙头</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{
+  background:#0b0b1f;
+  min-height:100vh;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  font-family:'PingFang SC','Microsoft YaHei',sans-serif;
+  overflow:hidden;
+  user-select:none;
+}
+h1{
+  color:rgba(255,255,255,0.82);
+  font-size:20px;
+  font-weight:500;
+  letter-spacing:6px;
+  margin-bottom:12px;
+}
+.stage{
+  position:relative;
+  width:500px;
+  height:560px;
+}
+#c{position:absolute;top:0;left:0;width:100%;height:100%}
+.cam-area{
+  position:absolute;
+  bottom:12px;
+  left:50%;
+  transform:translateX(-50%);
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  gap:8px;
+  z-index:10;
+}
+.cam-box{
+  width:176px;height:132px;
+  border-radius:10px;
+  border:1.5px solid rgba(255,255,255,0.15);
+  overflow:hidden;
+  background:#0a0a18;
+  position:relative;
+}
+#video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+#facecanvas{position:absolute;top:0;left:0;width:100%;height:100%;transform:scaleX(-1)}
+.pill{
+  display:flex;align-items:center;gap:6px;
+  padding:4px 14px;
+  border-radius:16px;
+  background:rgba(255,255,255,0.06);
+  border:1px solid rgba(255,255,255,0.12);
+  font-size:12px;color:rgba(255,255,255,0.8);
+  transition:all 0.5s;min-width:200px;text-align:center;
+}
+.dot{width:8px;height:8px;border-radius:50%;background:#666;transition:background 0.4s;flex-shrink:0}
+.dot.smile{background:#ff9fbd}
+.dot.calm{background:#62c8f5}
+.dot.wait{background:#ffc96b;animation:bk 0.9s infinite}
+.dot.demo{background:#c09fff}
+@keyframes bk{0%,100%{opacity:1}50%{opacity:0.25}}
+.btns{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:center}
+.btn{
+  padding:7px 20px;border-radius:16px;
+  background:rgba(255,255,255,0.08);
+  border:1px solid rgba(255,255,255,0.2);
+  color:#fff;font-size:13px;cursor:pointer;
+  letter-spacing:1px;transition:background 0.2s;
+}
+.btn:hover{background:rgba(255,255,255,0.16)}
+.btn:disabled{opacity:0.45;cursor:not-allowed}
+.btn-demo{
+  border-color:rgba(192,159,255,0.4);
+  color:#c09fff;
+}
+select#cam-select{
+  background:rgba(255,255,255,0.08);
+  border:1px solid rgba(255,255,255,0.2);
+  border-radius:10px;color:#fff;font-size:12px;
+  padding:5px 10px;outline:none;cursor:pointer;
+}
+select#cam-select option{background:#1a1a2e}
+.legend{display:flex;gap:18px;font-size:11px;color:rgba(255,255,255,0.45);flex-wrap:wrap;justify-content:center}
+.legend span{display:flex;align-items:center;gap:4px}
+.ld{width:7px;height:7px;border-radius:50%}
+.demo-hint{
+  font-size:11px;color:#c09fff;
+  padding:4px 12px;
+  border:1px solid rgba(192,159,255,0.3);
+  border-radius:12px;
+  background:rgba(192,159,255,0.06);
+  letter-spacing:1px;
+}
+#molly{
+  position:absolute;
+  top:14px;
+  left:50%;
+  transform:translateX(-50%);
+  width:90px;
+  height:90px;
+  border-radius:50%;
+  object-fit:cover;
+  border:3px solid rgba(255,255,255,0.25);
+  box-shadow:0 4px 20px rgba(0,0,0,0.4);
+  z-index:5;
+  background:#1a1a2e;
+}
+</style>
+</head>
+<body>
+<h1>Molly 情 绪 水 龙 头</h1>
+<div class="stage">
+  <canvas id="c" width="500" height="560"></canvas>
+  <img id="molly" src="ODL.jpg" alt="Molly" />
+  <div class="cam-area">
+    <div class="cam-box">
+      <video id="video" autoplay muted playsinline></video>
+      <canvas id="facecanvas"></canvas>
+    </div>
+    <div class="pill" id="pill">
+      <div class="dot" id="dot"></div>
+      <span id="stxt">准备就绪</span>
+    </div>
+    <div class="btns">
+      <select id="cam-select" title="选择摄像头">
+        <option value="">扫描摄像头中…</option>
+      </select>
+      <button class="btn" id="btn-test" onclick="testCamera()">测试摄像头</button>
+      <button class="btn" id="btn-start" onclick="boot()" disabled>开启体验</button>
+      <button class="btn btn-demo" id="btn-demo" onclick="startDemo()">演示模式</button>
+    </div>
+    <div class="legend">
+      <span><div class="ld" style="background:#ff9fbd"></div>微笑 → 粉色花朵</span>
+      <span><div class="ld" style="background:#62c8f5"></div>平静 → 诗歌流淌</span>
+      <span><div class="ld" style="background:#c09fff"></div>演示模式</span>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+<script>
+const C = document.getElementById('c');
+const ctx = C.getContext('2d');
+const W = 500, H = 560;
+const SPOUT_X = 250, SPOUT_Y = 176;
+
+const POEMS = [
+  '江南可采莲','莲叶何田田','春来发几枝','花落知多少',
+  '长河落日圆','大漠孤烟直','床前明月光','疑是地上霜',
+  '举头望明月','低头思故乡','烟花三月下扬州','飞流直下三千尺',
+  '春眠不觉晓','处处闻啼鸟','明月几时有','把酒问青天',
+  '天生我材必有用','千金散尽还复来','海上生明月','天涯共此时',
+  '无边落木萧萧下','不尽长江滚滚来','会当凌绝顶','一览众山小',
+];
+const PETAL = ['✿','❀','✾','❁','✽','❃','❋','⚘'];
+
+let isSmiling = false;
+let smileScore = 0;
+let modelLoaded = false;
+let camReady = false;
+let demoMode = false;
+let demoTime = 0;
+let selectedCamId = '';
+
+/* ===== 粒子 ===== */
+class P {
+  constructor(randomY) {
+    this.randomY = randomY;
+    this.init();
+  }
+  init() {
+    this.x = SPOUT_X + (Math.random()-0.5)*7;
+    this.y = this.randomY ? SPOUT_Y + Math.random()*240 : SPOUT_Y+2;
+    this.vx = (Math.random()-0.5)*1.2;
+    this.vy = Math.random()*1.2+0.6;
+    this.ay = 0.055;
+    this.life = 1;
+    this.decay = 0.006+Math.random()*0.007;
+    this.smile = isSmiling;
+    if (this.smile) {
+      this.sym = PETAL[Math.floor(Math.random()*PETAL.length)];
+      this.sz = 11+Math.random()*13;
+      this.h = 320+Math.random()*50; this.s = 75+Math.random()*20; this.l = 65+Math.random()*18;
+      this.rot = Math.random()*Math.PI*2; this.rv = (Math.random()-0.5)*0.09;
+    } else {
+      this.sym = POEMS[Math.floor(Math.random()*POEMS.length)];
+      this.sz = 9+Math.random()*5;
+      this.h = 195+Math.random()*35; this.s = 78+Math.random()*18; this.l = 58+Math.random()*22;
+      this.rot = 0; this.rv = 0;
+    }
+  }
+  step() {
+    this.vx += (Math.random()-0.5)*0.06;
+    this.vy += this.ay;
+    this.x += this.vx; this.y += this.vy;
+    this.rot += this.rv;
+    this.life -= this.decay;
+    if (this.life<=0 || this.y>H-105) this.init();
+  }
+  draw() {
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, this.life*0.92);
+    ctx.translate(this.x, this.y);
+    ctx.rotate(this.rot);
+    ctx.font = this.smile ? `${this.sz}px serif` : `${this.sz}px 'PingFang SC','Microsoft YaHei',serif`;
+    ctx.fillStyle = `hsl(${this.h},${this.s}%,${this.l}%)`;
+    ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.fillText(this.sym, 0, 0);
+    ctx.restore();
+  }
+}
+
+const POOL = Array.from({length:42}, ()=>new P(true));
+
+function drawFaucet() {
+  const g = ctx;
+  /* 竖管（从 Molly 头像下方延伸） */
+  g.save();
+  g.beginPath(); g.roundRect(242,100,16,40,4);
+  const wg=g.createLinearGradient(242,0,258,0);
+  wg.addColorStop(0,'#9dafc4');wg.addColorStop(0.45,'#d4dce8');wg.addColorStop(1,'#8a9bb0');
+  g.fillStyle=wg; g.fill(); g.strokeStyle='#6e7f95'; g.lineWidth=1; g.stroke(); g.restore();
+
+  /* 弯嘴 */
+  g.save();
+  g.beginPath();
+  g.moveTo(242,138); g.lineTo(242,152);
+  g.bezierCurveTo(242,166,244,172,247,174);
+  g.lineTo(253,174);
+  g.bezierCurveTo(256,172,258,166,258,152);
+  g.lineTo(258,138); g.closePath();
+  const sg=g.createLinearGradient(242,138,258,138);
+  sg.addColorStop(0,'#9dafc4');sg.addColorStop(0.5,'#d4dce8');sg.addColorStop(1,'#8a9bb0');
+  g.fillStyle=sg; g.fill(); g.strokeStyle='#6e7f95'; g.lineWidth=1; g.stroke(); g.restore();
+
+  /* 出水口 */
+  g.save();
+  g.beginPath(); g.ellipse(SPOUT_X,SPOUT_Y,8,5,0,0,Math.PI*2);
+  const tc = demoMode ? 'rgba(192,159,255,0.85)' : isSmiling ? 'rgba(255,160,195,0.85)' : 'rgba(100,200,245,0.85)';
+  g.fillStyle=tc; g.fill(); g.restore();
+}
+
+function drawStream() {
+  const sg = ctx.createLinearGradient(SPOUT_X,SPOUT_Y,SPOUT_X,SPOUT_Y+56);
+  if (demoMode) {
+    sg.addColorStop(0,'rgba(192,159,255,0.75)');sg.addColorStop(0.6,'rgba(192,159,255,0.25)');sg.addColorStop(1,'rgba(192,159,255,0)');
+  } else if (isSmiling) {
+    sg.addColorStop(0,'rgba(255,160,195,0.75)');sg.addColorStop(0.6,'rgba(255,160,195,0.25)');sg.addColorStop(1,'rgba(255,160,195,0)');
+  } else {
+    sg.addColorStop(0,'rgba(100,200,245,0.75)');sg.addColorStop(0.6,'rgba(100,200,245,0.25)');sg.addColorStop(1,'rgba(100,200,245,0)');
+  }
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(SPOUT_X-5,SPOUT_Y);
+  ctx.bezierCurveTo(SPOUT_X-3,SPOUT_Y+28,SPOUT_X-1,SPOUT_Y+44,SPOUT_X,SPOUT_Y+56);
+  ctx.bezierCurveTo(SPOUT_X+1,SPOUT_Y+44,SPOUT_X+3,SPOUT_Y+28,SPOUT_X+5,SPOUT_Y);
+  ctx.closePath();
+  ctx.fillStyle=sg; ctx.fill(); ctx.restore();
+}
+
+function drawAmbient(t) {
+  ctx.clearRect(0,0,W,H);
+  const p=0.5+0.5*Math.sin(t*0.0015);
+  let r0,g0,b0;
+  if (demoMode) { r0=120;g0=60;b0=200; }
+  else if (isSmiling) { r0=255;g0=100;b0=160; }
+  else { r0=30;g0=100;b0=200; }
+  const rg=ctx.createRadialGradient(W/2,H*0.35,20,W/2,H*0.35,200);
+  rg.addColorStop(0,`rgba(${r0},${g0},${b0},${0.08+p*0.06})`);
+  rg.addColorStop(1,'rgba(11,11,31,0)');
+  ctx.fillStyle=rg; ctx.fillRect(0,0,W,H);
+}
+
+function loop(t) {
+  drawAmbient(t);
+  drawStream();
+  drawFaucet();
+
+  /* 演示模式：自动在两种情绪间切换 */
+  if (demoMode) {
+    demoTime += 16;
+    const cycle = (demoTime % 6000) / 6000;
+    const targetSmile = cycle < 0.5;
+    if (targetSmile !== isSmiling) {
+      isSmiling = targetSmile;
+      POOL.forEach(p=>{ p.init(); p.life=0.01; });
+    }
+  }
+
+  for (const p of POOL) { p.step(); p.draw(); }
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+/* ===== 扫描摄像头设备 ===== */
+async function scanCameras() {
+  const sel = document.getElementById('cam-select');
+  const dot = document.getElementById('dot');
+  const stxt = document.getElementById('stxt');
+  dot.className='dot wait'; stxt.textContent='扫描摄像头…';
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const cams = devices.filter(d=>d.kind==='videoinput');
+    sel.innerHTML = '';
+    if (cams.length === 0) {
+      sel.innerHTML = '<option value="">未检测到摄像头</option>';
+      dot.className='dot'; stxt.textContent='未检测到摄像头设备';
+    } else {
+      cams.forEach((c,i)=>{
+        const label = c.label || `摄像头 ${i+1}`;
+        const opt = document.createElement('option');
+        opt.value = c.deviceId;
+        opt.textContent = label.length>22 ? label.slice(0,20)+'…' : label;
+        sel.appendChild(opt);
+      });
+      selectedCamId = cams[0].deviceId;
+      if (cams.length === 1 && !cams[0].label) {
+        dot.className='dot'; stxt.textContent='请允许摄像头权限后重试';
+      } else {
+        dot.className='dot'; stxt.textContent=`找到 ${cams.length} 个摄像头`;
+      }
+    }
+  } catch(e) {
+    sel.innerHTML='<option value="">扫描失败</option>';
+    dot.className='dot'; stxt.textContent='摄像头扫描失败';
+  }
+}
+
+/* ===== 测试摄像头（单独测试，不加载模型） ===== */
+async function testCamera() {
+  const dot = document.getElementById('dot');
+  const stxt = document.getElementById('stxt');
+  const btn = document.getElementById('btn-test');
+  const vid = document.getElementById('video');
+  const sel = document.getElementById('cam-select');
+
+  dot.className='dot wait'; stxt.textContent='正在打开摄像头…';
+  btn.disabled=true; btn.textContent='测试中…';
+
+  const camId = sel.value;
+  const constraints = {
+    video: camId
+      ? { deviceId: { exact: camId }, width:{ideal:320}, height:{ideal:240} }
+      : { facingMode:'user', width:{ideal:320}, height:{ideal:240} }
+  };
+
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia(constraints);
+    vid.srcObject = stream;
+    await new Promise(r=>vid.onloadedmetadata=r);
+    vid.play();
+    camReady = true;
+    selectedCamId = camId;
+    dot.className='dot calm';
+    stxt.textContent='摄像头正常！点击"开启体验"';
+    document.getElementById('btn-start').disabled=false;
+    document.getElementById('cam-select').disabled=true;
+    btn.style.display='none';
+  } catch(e) {
+    console.error(e);
+    dot.className='dot';
+    if (e.name==='NotAllowedError') {
+      stxt.textContent='权限被拒绝，请在浏览器设置中允许摄像头';
+    } else if (e.name==='NotFoundError') {
+      stxt.textContent='摄像头不存在，请确认设备已连接';
+    } else if (e.name==='NotReadableError') {
+      stxt.textContent='摄像头被其他程序占用，请关闭其他视频软件';
+    } else {
+      stxt.textContent='摄像头错误: '+e.name;
+    }
+    btn.disabled=false; btn.textContent='重试';
+  }
+}
+
+/* ===== 演示模式 ===== */
+function startDemo() {
+  demoMode = true;
+  document.getElementById('btn-demo').style.display='none';
+  document.getElementById('btn-start').style.display='none';
+  document.getElementById('cam-select').style.display='none';
+  document.getElementById('btn-test').style.display='none';
+  document.getElementById('stxt').textContent='演示模式：自动切换情绪';
+  document.getElementById('dot').className='dot demo';
+  document.getElementById('pill').style.borderColor='rgba(192,159,255,0.4)';
+}
+
+/* ===== 正式启动 ===== */
+async function boot() {
+  if (!camReady) {
+    alert('请先点击"测试摄像头"确认摄像头可用');
+    return;
+  }
+  if (location.protocol==='file:') {
+    alert('请通过 http://localhost 访问本页面，不能直接双击打开');
+    return;
+  }
+
+  const dot = document.getElementById('dot');
+  const stxt = document.getElementById('stxt');
+  const btn = document.getElementById('btn-start');
+  btn.disabled=true; btn.textContent='加载模型…';
+  dot.className='dot wait'; stxt.textContent='正在下载表情识别模型…';
+
+  try {
+    const BASE='https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/weights';
+    await Promise.all([
+      faceapi.nets.tinyFaceDetector.loadFromUri(BASE),
+      faceapi.nets.faceExpressionNet.loadFromUri(BASE),
+    ]);
+    modelLoaded=true;
+    btn.style.display='none';
+    document.getElementById('cam-select').style.display='none';
+    document.getElementById('btn-test').style.display='none';
+    dot.className='dot calm'; stxt.textContent='面部检测中…';
+    const fc=document.getElementById('facecanvas');
+    const vid=document.getElementById('video');
+    fc.width=vid.videoWidth; fc.height=vid.videoHeight;
+    runDetect(vid, fc);
+  } catch(e) {
+    console.error(e);
+    btn.disabled=false; btn.textContent='重试';
+    dot.className='dot'; stxt.textContent='模型加载失败，请检查网络';
+  }
+}
+
+function runDetect(vid, fc) {
+  const fctx=fc.getContext('2d');
+  const dot=document.getElementById('dot');
+  const stxt=document.getElementById('stxt');
+  const pill=document.getElementById('pill');
+  let buf=[];
+  async function tick() {
+    if (!modelLoaded) { setTimeout(tick,300); return; }
+    const res = await faceapi
+      .detectSingleFace(vid, new faceapi.TinyFaceDetectorOptions({inputSize:160}))
+      .withFaceExpressions();
+    fctx.clearRect(0,0,fc.width,fc.height);
+    if (res) {
+      const raw = res.expressions.happy||0;
+      buf.push(raw); if(buf.length>7) buf.shift();
+      smileScore = buf.reduce((a,b)=>a+b,0)/buf.length;
+      const nowSmile = smileScore>0.52;
+      if (nowSmile!==isSmiling) {
+        isSmiling=nowSmile;
+        POOL.forEach(p=>{p.init();p.life=0.01;});
+      }
+      if (isSmiling) {
+        dot.className='dot smile';
+        stxt.textContent='检测到微笑  花朵盛开';
+        pill.style.borderColor='rgba(255,140,175,0.4)';
+      } else {
+        dot.className='dot calm';
+        stxt.textContent='平静时刻  诗意流淌';
+        pill.style.borderColor='rgba(100,200,245,0.3)';
+      }
+    } else {
+      dot.className='dot wait';
+      stxt.textContent='未检测到面部…';
+      pill.style.borderColor='rgba(255,255,255,0.12)';
+      buf=[]; smileScore=0;
+    }
+    setTimeout(tick,160);
+  }
+  tick();
+}
+
+/* 页面加载时自动扫描摄像头 */
+scanCameras();
+</script>
+</body>
+</html>
