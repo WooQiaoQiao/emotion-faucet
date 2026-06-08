@@ -423,17 +423,17 @@ async function boot() {
   dot.className='dot wait'; stxt.textContent='正在下载表情识别模型…';
 
   try {
-    // 多CDN备选，确保国内可用
-    const CDN_LIST = [
+    // 优先从本地加载模型（同域名，无跨域问题），CDN作为备选
+    const MODEL_SOURCES = [
+      './models',  // 本地文件，从GitHub Pages自身域名加载
       'https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/weights',
       'https://unpkg.com/face-api.js@0.22.2/weights',
-      'https://cdn.bootcdn.net/ajax/libs/face-api.js/0.22.2/weights',
     ];
     let loaded = false;
     let lastErr = null;
-    for (const base of CDN_LIST) {
+    for (const base of MODEL_SOURCES) {
       try {
-        console.log('尝试从 CDN 加载模型:', base);
+        console.log('尝试加载模型:', base);
         await Promise.all([
           faceapi.nets.tinyFaceDetector.loadFromUri(base),
           faceapi.nets.faceExpressionNet.loadFromUri(base),
@@ -442,11 +442,8 @@ async function boot() {
         console.log('模型加载成功:', base);
         break;
       } catch(err) {
-        console.warn('CDN 加载失败:', base, err.message);
+        console.warn('模型加载失败:', base, err.message);
         lastErr = err;
-        // 清理已加载的部分，避免冲突
-        faceapi.nets.tinyFaceDetector._params = undefined;
-        faceapi.nets.faceExpressionNet._params = undefined;
       }
     }
     if (!loaded) throw lastErr;
@@ -462,7 +459,7 @@ async function boot() {
   } catch(e) {
     console.error(e);
     btn.disabled=false; btn.textContent='重试';
-    dot.className='dot'; stxt.textContent='模型加载失败，请检查网络后重试（如使用VPN效果更佳）';
+    dot.className='dot'; stxt.textContent='模型加载失败，请刷新页面重试';
   }
 }
 
